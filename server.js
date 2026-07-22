@@ -157,6 +157,8 @@ app.post('/bookings/:pnr/cancel', (req, res) => {
   });
 });
 
-app.listen(3304, () => console.log('airline-booking on :3304'));
+if (require.main === module) {
+  app.listen(3304, () => console.log('airline-booking on :3304'));
+}
 
 module.exports = app;

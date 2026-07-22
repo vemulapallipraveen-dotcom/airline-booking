@@ -1,0 +1,191 @@
+const request = require('supertest');
+const app = require('./server');
+
+function validPassenger() {
+  return { firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com' };
+}
+
+function createBooking(overrides = {}) {
+  return request(app)
+    .post('/bookings')
+    .send({
+      flightId: 'FL123',
+      passenger: validPassenger(),
+      paymentId: 'PAY-1',
+      ...overrides,
+    });
+}
+
+describe('GET /health', () => {
+  it('reports ok', async () => {
+    const res = await request(app).get('/health');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ok', service: 'airline-booking' });
+  });
+});
+
+describe('POST /bookings', () => {
+  it('creates a booking and returns only the pnr', async () => {
+    const res = await createBooking();
+    expect(res.status).toBe(201);
+    expect(Object.keys(res.body)).toEqual(['pnr']);
+    expect(typeof res.body.pnr).toBe('string');
+    expect(res.body.pnr).toHaveLength(6);
+  });
+
+  it('stores the fare-policy snapshot when provided', async () => {
+    const create = await createBooking({ amount: 250.5, currency: 'USD', refundable: true, cancellationFee: 25 });
+    const get = await request(app).get(`/bookings/${create.body.pnr}`);
+    expect(get.body).toMatchObject({
+      amount: 250.5,
+      currency: 'USD',
+      refundable: true,
+      cancellationFee: 25,
+    });
+  });
+
+  it('defaults fare-policy fields when omitted', async () => {
+    const create = await createBooking();
+    const get = await request(app).get(`/bookings/${create.body.pnr}`);
+    expect(get.body.amount).toBeNull();
+    expect(get.body.currency).toBeNull();
+    expect(get.body.refundable).toBe(false);
+    expect(get.body.cancellationFee).toBe(0);
+  });
+
+  it('initializes status, cancelledAt, and refund for a new booking', async () => {
+    const create = await createBooking();
+    const get = await request(app).get(`/bookings/${create.body.pnr}`);
+    expect(get.body.status).toBe('confirmed');
+    expect(get.body.cancelledAt).toBeNull();
+    expect(get.body.refund).toBeNull();
+  });
+
+  it.each([
+    ['flightId', {}],
+    ['paymentId', {}],
+  ])('400s when %s is missing', async (field) => {
+    const overrides = { [field]: undefined };
+    const res = await createBooking(overrides);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(new RegExp(field));
+  });
+
+  it('400s when passenger.email is invalid', async () => {
+    const res = await createBooking({ passenger: { ...validPassenger(), email: 'not-an-email' } });
+    expect(res.status).toBe(400);
+  });
+
+  it('400s when amount is negative', async () => {
+    const res = await createBooking({ amount: -1 });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/amount/);
+  });
+
+  it('400s when cancellationFee is negative', async () => {
+    const res = await createBooking({ cancellationFee: -5 });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/cancellationFee/);
+  });
+
+  it('400s when refundable is not a boolean', async () => {
+    const res = await createBooking({ refundable: 'yes' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/refundable/);
+  });
+
+  it('400s when currency is an empty string', async () => {
+    const res = await createBooking({ currency: '' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/currency/);
+  });
+});
+
+describe('GET /bookings/{pnr}', () => {
+  it('404s for an unknown pnr', async () => {
+    const res = await request(app).get('/bookings/ZZZZZZ');
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'booking not found' });
+  });
+
+  it('matches pnr case-insensitively', async () => {
+    const create = await createBooking();
+    const res = await request(app).get(`/bookings/${create.body.pnr.toLowerCase()}`);
+    expect(res.status).toBe(200);
+    expect(res.body.pnr).toBe(create.body.pnr);
+  });
+});
+
+describe('POST /bookings/{pnr}/cancel', () => {
+  it('404s for an unknown pnr, matching GET\'s error shape', async () => {
+    const res = await request(app).post('/bookings/ZZZZZZ/cancel');
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'booking not found' });
+  });
+
+  it('cancels a confirmed booking with no refund body', async () => {
+    const create = await createBooking();
+    const res = await request(app).post(`/bookings/${create.body.pnr}/cancel`);
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('cancelled');
+    expect(res.body.alreadyCancelled).toBe(false);
+    expect(res.body.refund).toBeNull();
+    expect(typeof res.body.cancelledAt).toBe('string');
+  });
+
+  it('cancels a confirmed booking and persists the supplied refund receipt', async () => {
+    const create = await createBooking();
+    const refund = { amount: 100, currency: 'USD', refundId: 'R-1', status: 'completed' };
+    const res = await request(app).post(`/bookings/${create.body.pnr}/cancel`).send({ refund });
+    expect(res.status).toBe(200);
+    expect(res.body.alreadyCancelled).toBe(false);
+    expect(res.body.refund).toEqual(refund);
+
+    const get = await request(app).get(`/bookings/${create.body.pnr}`);
+    expect(get.body.status).toBe('cancelled');
+    expect(get.body.refund).toEqual(refund);
+    expect(get.body.cancelledAt).toBe(res.body.cancelledAt);
+  });
+
+  it('is idempotent: replaying cancel ignores the body and never overwrites the stored refund', async () => {
+    const create = await createBooking();
+    const firstRefund = { amount: 100, currency: 'USD', refundId: 'R-1', status: 'completed' };
+    const first = await request(app).post(`/bookings/${create.body.pnr}/cancel`).send({ refund: firstRefund });
+
+    const replay = await request(app)
+      .post(`/bookings/${create.body.pnr}/cancel`)
+      .send({ refund: { amount: 999, currency: 'XXX', refundId: 'HACK', status: 'other' } });
+
+    expect(replay.status).toBe(200);
+    expect(replay.body.alreadyCancelled).toBe(true);
+    expect(replay.body.refund).toEqual(firstRefund);
+    expect(replay.body.cancelledAt).toBe(first.body.cancelledAt);
+  });
+
+  it('rejects a malformed refund object and leaves the booking confirmed', async () => {
+    const create = await createBooking();
+    const res = await request(app)
+      .post(`/bookings/${create.body.pnr}/cancel`)
+      .send({ refund: { amount: 100 } });
+    expect(res.status).toBe(400);
+
+    const get = await request(app).get(`/bookings/${create.body.pnr}`);
+    expect(get.body.status).toBe('confirmed');
+    expect(get.body.cancelledAt).toBeNull();
+    expect(get.body.refund).toBeNull();
+  });
+
+  it('rejects a negative refund amount', async () => {
+    const create = await createBooking();
+    const res = await request(app)
+      .post(`/bookings/${create.body.pnr}/cancel`)
+      .send({ refund: { amount: -1, currency: 'USD', refundId: 'R-1', status: 'completed' } });
+    expect(res.status).toBe(400);
+  });
+
+  it('matches pnr case-insensitively', async () => {
+    const create = await createBooking();
+    const res = await request(app).post(`/bookings/${create.body.pnr.toLowerCase()}/cancel`);
+    expect(res.status).toBe(200);
+  });
+});
