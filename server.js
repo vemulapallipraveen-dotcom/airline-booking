@@ -1,5 +1,5 @@
 // airline-booking — Booking store + retrieval. POST /bookings creates a booking (returns PNR); GET /bookings/{pnr} retrieves it.
-// Implements the pinned `bookings` contract (.contracts/bookings/bookings.openapi.yaml).
+// Implements the pinned `booking-bookings` contract (.contracts/booking-bookings/bookings.openapi.yaml).
 const express = require('express');
 const app = express();
 app.use(express.json());
@@ -29,12 +29,16 @@ function isValidEmail(v) {
   return typeof v === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 }
 
+function isNonNegativeNumber(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0;
+}
+
 app.get('/health', (req, res) => res.json({ status: 'ok', service: 'airline-booking' }));
 
 // POST /bookings — create a booking record and return its PNR.
 app.post('/bookings', (req, res) => {
   const body = req.body || {};
-  const { flightId, passenger, paymentId } = body;
+  const { flightId, passenger, paymentId, amount, currency, refundable, cancellationFee } = body;
 
   if (!isNonEmptyString(flightId)) {
     return res.status(400).json({ error: 'flightId is required' });
@@ -54,6 +58,18 @@ app.post('/bookings', (req, res) => {
   if (!isValidEmail(passenger.email)) {
     return res.status(400).json({ error: 'passenger.email is required and must be a valid email' });
   }
+  if (amount !== undefined && !isNonNegativeNumber(amount)) {
+    return res.status(400).json({ error: 'amount must be a non-negative number' });
+  }
+  if (currency !== undefined && !isNonEmptyString(currency)) {
+    return res.status(400).json({ error: 'currency must be a non-empty string' });
+  }
+  if (refundable !== undefined && typeof refundable !== 'boolean') {
+    return res.status(400).json({ error: 'refundable must be a boolean' });
+  }
+  if (cancellationFee !== undefined && !isNonNegativeNumber(cancellationFee)) {
+    return res.status(400).json({ error: 'cancellationFee must be a non-negative number' });
+  }
 
   const pnr = generatePnr();
   const booking = {
@@ -65,8 +81,16 @@ app.post('/bookings', (req, res) => {
       email: passenger.email,
     },
     paymentId,
+    // Fare-policy snapshot: this service owns its own copy, taken at creation time,
+    // and never calls back to Shopping to re-derive it.
+    amount: amount !== undefined ? amount : null,
+    currency: currency !== undefined ? currency : null,
+    refundable: refundable !== undefined ? refundable : false,
+    cancellationFee: cancellationFee !== undefined ? cancellationFee : 0,
     status: 'confirmed',
     createdAt: new Date().toISOString(),
+    cancelledAt: null,
+    refund: null,
   };
   bookings.set(pnr, booking);
 
