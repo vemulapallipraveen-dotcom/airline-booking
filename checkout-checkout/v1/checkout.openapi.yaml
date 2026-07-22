@@ -1,0 +1,174 @@
+openapi: 3.0.3
+info:
+  title: airline-checkout
+  version: 1.1.0
+  description: >
+    Checkout orchestration contract owned by the Checkout pod (CHE).
+    v1.1.0 adds optional fare-policy fields to POST /checkout and a new
+    POST /checkout/cancel that orchestrates Payment refund + Booking cancel (MIS-6).
+servers:
+  - url: http://localhost:3303
+paths:
+  /health:
+    get:
+      summary: Health check
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service]
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  service:
+                    type: string
+                    example: airline-checkout
+  /checkout:
+    post:
+      summary: Purchase a flight (charge payment, then create booking)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckoutRequest'
+      responses:
+        '200':
+          description: Checkout outcome. A business decline is a 200 with status=payment_failed and pnr=null.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutResponse'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Downstream Payment or Booking service failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /checkout/cancel:
+    post:
+      summary: Cancel a confirmed booking and refund it per its fare's cancellation policy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pnr]
+              properties:
+                pnr:
+                  type: string
+      responses:
+        '200':
+          description: >
+            Cancelled. If the booking was already cancelled, this returns the existing
+            cancelled state and refund receipt without issuing a second refund (idempotent).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancelResponse'
+        '404':
+          description: Unknown PNR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: >
+            Refund failed, or Payment/Booking is unreachable/erroring. The booking is
+            left confirmed (not cancelled) in this case.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  schemas:
+    Passenger:
+      type: object
+      required: [firstName, lastName, email]
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+          format: email
+    CheckoutRequest:
+      type: object
+      required: [flightId, passenger, paymentToken]
+      properties:
+        flightId:
+          type: string
+        passenger:
+          $ref: '#/components/schemas/Passenger'
+        paymentToken:
+          type: string
+        amount:
+          type: number
+          exclusiveMinimum: 0
+          default: 249.99
+        currency:
+          type: string
+          default: USD
+        refundable:
+          type: boolean
+          default: false
+          description: >
+            From the selected Fare's cancellation policy (Shopping's Fare.refundable);
+            forwarded to Booking as a fare-policy snapshot.
+        cancellationFee:
+          type: number
+          minimum: 0
+          default: 0
+          description: >
+            From the selected Fare's cancellation policy (Shopping's Fare.cancellationFee);
+            forwarded to Booking as a fare-policy snapshot.
+    CheckoutResponse:
+      type: object
+      required: [pnr, status]
+      properties:
+        pnr:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [confirmed, payment_failed]
+    RefundInfo:
+      type: object
+      required: [amount, currency, status]
+      properties:
+        amount:
+          type: number
+          minimum: 0
+        currency:
+          type: string
+        status:
+          type: string
+    CancelResponse:
+      type: object
+      required: [pnr, status, refund]
+      properties:
+        pnr:
+          type: string
+        status:
+          type: string
+          enum: [cancelled]
+        refund:
+          $ref: '#/components/schemas/RefundInfo'
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

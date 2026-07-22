@@ -1,0 +1,122 @@
+openapi: 3.0.3
+info:
+  title: airline-flight-shopping
+  version: 1.1.0
+  description: >
+    Flight search contract owned by the Shopping pod (SHO).
+    v1.1.0 adds refundable/cancellationFee to Fare (MIS-6, cancel + refund).
+servers:
+  - url: http://localhost:3301
+paths:
+  /health:
+    get:
+      summary: Health check
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service]
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  service:
+                    type: string
+                    example: airline-flight-shopping
+  /flights:
+    get:
+      summary: Search flights
+      parameters:
+        - name: origin
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: destination
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+            description: ISO 8601 calendar date (YYYY-MM-DD)
+      responses:
+        '200':
+          description: Matching flights (empty array if none match)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Flight'
+        '400':
+          description: Missing or invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  schemas:
+    Fare:
+      type: object
+      required: [cabin, amount, currency, refundable, cancellationFee]
+      properties:
+        cabin:
+          type: string
+          enum: [economy, premium, business, first]
+        amount:
+          type: number
+          minimum: 0
+        currency:
+          type: string
+          example: USD
+        refundable:
+          type: boolean
+          description: >
+            Whether this fare can be cancelled for a refund. When false, cancelling
+            this fare always yields a refund of 0, regardless of cancellationFee.
+        cancellationFee:
+          type: number
+          minimum: 0
+          description: >
+            Non-negative amount, in this fare's currency, withheld from the refund
+            when refundable is true (refund = amount - cancellationFee, floored at 0).
+            Meaningless when refundable is false.
+    Flight:
+      type: object
+      required: [id, origin, destination, date, carrier, flightNumber, departTime, arriveTime, fares]
+      properties:
+        id:
+          type: string
+        origin:
+          type: string
+        destination:
+          type: string
+        date:
+          type: string
+          format: date
+        carrier:
+          type: string
+        flightNumber:
+          type: string
+        departTime:
+          type: string
+        arriveTime:
+          type: string
+        fares:
+          type: array
+          items:
+            $ref: '#/components/schemas/Fare'
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

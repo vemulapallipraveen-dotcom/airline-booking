@@ -1,0 +1,11 @@
+{
+  "missionId": "MIS-6",
+  "name": "checkout-checkout",
+  "version": 1,
+  "files": [
+    {
+      "path": "checkout.openapi.yaml",
+      "sha256": "15d6f12b84ccffde0a3ac6ad9f535f815822777881a9a8b1492e5e4353d61a96"
+    }
+  ]
+}

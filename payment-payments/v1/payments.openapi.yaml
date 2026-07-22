@@ -1,0 +1,118 @@
+openapi: 3.0.3
+info:
+  title: airline-payment
+  version: 1.1.0
+  description: >
+    Payment contract owned by the Payment pod (PAY).
+    v1.1.0 adds POST /payments/refund; POST /payments/charge is unchanged (MIS-6, cancel + refund).
+servers:
+  - url: http://localhost:3302
+paths:
+  /health:
+    get:
+      summary: Health check
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service]
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  service:
+                    type: string
+                    example: airline-payment
+  /payments/charge:
+    post:
+      summary: Charge a payment token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, currency, token]
+              properties:
+                amount:
+                  type: number
+                  exclusiveMinimum: 0
+                currency:
+                  type: string
+                token:
+                  type: string
+      responses:
+        '200':
+          description: Charge attempted; business outcome is carried in status, not HTTP code.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [paymentId, status]
+                properties:
+                  paymentId:
+                    type: string
+                  status:
+                    type: string
+                    enum: [succeeded, declined]
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /payments/refund:
+    post:
+      summary: Refund a prior charge
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentId, amount, currency]
+              properties:
+                paymentId:
+                  type: string
+                amount:
+                  type: number
+                  minimum: 0
+                currency:
+                  type: string
+      responses:
+        '200':
+          description: Refund processed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [refundId, status]
+                properties:
+                  refundId:
+                    type: string
+                  status:
+                    type: string
+                    enum: [refunded, failed]
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unknown paymentId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

@@ -1,0 +1,11 @@
+{
+  "missionId": "MIS-6",
+  "name": "payment-payments",
+  "version": 1,
+  "files": [
+    {
+      "path": "payments.openapi.yaml",
+      "sha256": "0dea12cef6ff7fd2c3f52fd18e4d4bfa4807f3b20b929325b965ef0ec5c5aa20"
+    }
+  ]
+}

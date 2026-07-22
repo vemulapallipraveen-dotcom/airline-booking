@@ -1,0 +1,231 @@
+openapi: 3.0.3
+info:
+  title: airline-booking
+  version: 1.1.0
+  description: >
+    Booking contract owned by the Booking pod (BOO).
+    v1.1.0 adds a fare-policy snapshot on creation, a cancelled status,
+    a refund receipt, and POST /bookings/{pnr}/cancel (MIS-6, cancel + refund).
+servers:
+  - url: http://localhost:3304
+paths:
+  /health:
+    get:
+      summary: Health check
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service]
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  service:
+                    type: string
+                    example: airline-booking
+  /bookings:
+    post:
+      summary: Create a booking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookingRequest'
+      responses:
+        '201':
+          description: Booking created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pnr]
+                properties:
+                  pnr:
+                    type: string
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /bookings/{pnr}:
+    get:
+      summary: Retrieve a booking
+      parameters:
+        - name: pnr
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Booking found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '404':
+          description: Unknown PNR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /bookings/{pnr}/cancel:
+    post:
+      summary: Cancel a booking (idempotent)
+      parameters:
+        - name: pnr
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelBookingRequest'
+      responses:
+        '200':
+          description: >
+            Booking cancelled. If it was already cancelled, this returns the existing
+            state unchanged with alreadyCancelled=true and ignores any request body
+            (idempotent — never overwrites a prior refund receipt).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancelBookingResponse'
+        '404':
+          description: Unknown PNR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  schemas:
+    Passenger:
+      type: object
+      required: [firstName, lastName, email]
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+          format: email
+    CreateBookingRequest:
+      type: object
+      required: [flightId, passenger, paymentId]
+      properties:
+        flightId:
+          type: string
+        passenger:
+          $ref: '#/components/schemas/Passenger'
+        paymentId:
+          type: string
+        amount:
+          type: number
+          minimum: 0
+          description: Fare amount charged for this booking.
+        currency:
+          type: string
+          example: USD
+        refundable:
+          type: boolean
+          default: false
+          description: Snapshot of the purchased fare's cancellation policy (Shopping's Fare.refundable).
+        cancellationFee:
+          type: number
+          minimum: 0
+          default: 0
+          description: Snapshot of the purchased fare's cancellation policy (Shopping's Fare.cancellationFee).
+    RefundInfo:
+      type: object
+      required: [amount, currency, refundId, status]
+      properties:
+        amount:
+          type: number
+          minimum: 0
+        currency:
+          type: string
+        refundId:
+          type: string
+        status:
+          type: string
+    CancelBookingRequest:
+      type: object
+      properties:
+        refund:
+          allOf:
+            - $ref: '#/components/schemas/RefundInfo'
+          description: >
+            Optional refund receipt to persist on the booking, supplied by Checkout
+            after a successful Payment refund.
+    Booking:
+      type: object
+      required: [pnr, flightId, passenger, paymentId, status, createdAt, cancelledAt, refund]
+      properties:
+        pnr:
+          type: string
+        flightId:
+          type: string
+        passenger:
+          $ref: '#/components/schemas/Passenger'
+        paymentId:
+          type: string
+        status:
+          type: string
+          enum: [confirmed, cancelled]
+        amount:
+          type: number
+          nullable: true
+        currency:
+          type: string
+          nullable: true
+        refundable:
+          type: boolean
+          default: false
+        cancellationFee:
+          type: number
+          default: 0
+        createdAt:
+          type: string
+          format: date-time
+        cancelledAt:
+          type: string
+          format: date-time
+          nullable: true
+        refund:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/RefundInfo'
+    CancelBookingResponse:
+      type: object
+      required: [pnr, status, cancelledAt, refund, alreadyCancelled]
+      properties:
+        pnr:
+          type: string
+        status:
+          type: string
+          enum: [cancelled]
+        cancelledAt:
+          type: string
+          format: date-time
+        refund:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/RefundInfo'
+        alreadyCancelled:
+          type: boolean
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
