@@ -1,7 +1,87 @@
 // airline-booking — Booking store + retrieval. POST /bookings creates a booking (returns PNR); GET /bookings/{pnr} retrieves it.
+// Implements the pinned `bookings` contract (.contracts/bookings/bookings.openapi.yaml).
 const express = require('express');
 const app = express();
 app.use(express.json());
+
+// In-memory booking store, keyed by uppercase PNR.
+const bookings = new Map();
+
+const PNR_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+// Generate a unique 6-char uppercase alphanumeric PNR.
+function generatePnr() {
+  for (;;) {
+    let pnr = '';
+    for (let i = 0; i < 6; i++) {
+      pnr += PNR_ALPHABET[Math.floor(Math.random() * PNR_ALPHABET.length)];
+    }
+    if (!bookings.has(pnr)) return pnr;
+  }
+}
+
+function isNonEmptyString(v) {
+  return typeof v === 'string' && v.trim().length > 0;
+}
+
+// Minimal email shape check: something@something.something with no spaces.
+function isValidEmail(v) {
+  return typeof v === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+}
+
 app.get('/health', (req, res) => res.json({ status: 'ok', service: 'airline-booking' }));
-// TODO: implement this service's endpoints (see README + pinned contracts).
+
+// POST /bookings — create a booking record and return its PNR.
+app.post('/bookings', (req, res) => {
+  const body = req.body || {};
+  const { flightId, passenger, paymentId } = body;
+
+  if (!isNonEmptyString(flightId)) {
+    return res.status(400).json({ error: 'flightId is required' });
+  }
+  if (!isNonEmptyString(paymentId)) {
+    return res.status(400).json({ error: 'paymentId is required' });
+  }
+  if (passenger === null || typeof passenger !== 'object' || Array.isArray(passenger)) {
+    return res.status(400).json({ error: 'passenger is required' });
+  }
+  if (!isNonEmptyString(passenger.firstName)) {
+    return res.status(400).json({ error: 'passenger.firstName is required' });
+  }
+  if (!isNonEmptyString(passenger.lastName)) {
+    return res.status(400).json({ error: 'passenger.lastName is required' });
+  }
+  if (!isValidEmail(passenger.email)) {
+    return res.status(400).json({ error: 'passenger.email is required and must be a valid email' });
+  }
+
+  const pnr = generatePnr();
+  const booking = {
+    pnr,
+    flightId,
+    passenger: {
+      firstName: passenger.firstName,
+      lastName: passenger.lastName,
+      email: passenger.email,
+    },
+    paymentId,
+    status: 'confirmed',
+    createdAt: new Date().toISOString(),
+  };
+  bookings.set(pnr, booking);
+
+  return res.status(201).json({ pnr });
+});
+
+// GET /bookings/{pnr} — retrieve a booking by PNR (matched case-insensitively).
+app.get('/bookings/:pnr', (req, res) => {
+  const booking = bookings.get(String(req.params.pnr).toUpperCase());
+  if (!booking) {
+    return res.status(404).json({ error: 'booking not found' });
+  }
+  return res.status(200).json(booking);
+});
+
 app.listen(3304, () => console.log('airline-booking on :3304'));
+
+module.exports = app;
