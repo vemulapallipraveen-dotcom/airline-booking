@@ -1,4 +1,5 @@
-// airline-booking — Booking store + retrieval. POST /bookings creates a booking (returns PNR); GET /bookings/{pnr} retrieves it.
+// airline-booking — Booking store + retrieval. POST /bookings creates a booking (returns PNR); GET /bookings/{pnr}
+// retrieves it; POST /bookings/{pnr}/cancel cancels it (idempotent).
 // Implements the pinned `booking-bookings` contract (.contracts/booking-bookings/bookings.openapi.yaml).
 const express = require('express');
 const app = express();
@@ -31,6 +32,19 @@ function isValidEmail(v) {
 
 function isNonNegativeNumber(v) {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0;
+}
+
+// Shape check for the optional refund receipt on POST /bookings/{pnr}/cancel.
+function isValidRefund(v) {
+  return (
+    v !== null &&
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    isNonNegativeNumber(v.amount) &&
+    isNonEmptyString(v.currency) &&
+    isNonEmptyString(v.refundId) &&
+    isNonEmptyString(v.status)
+  );
 }
 
 app.get('/health', (req, res) => res.json({ status: 'ok', service: 'airline-booking' }));
@@ -104,6 +118,43 @@ app.get('/bookings/:pnr', (req, res) => {
     return res.status(404).json({ error: 'booking not found' });
   }
   return res.status(200).json(booking);
+});
+
+// POST /bookings/{pnr}/cancel — cancel a booking (idempotent).
+app.post('/bookings/:pnr/cancel', (req, res) => {
+  const booking = bookings.get(String(req.params.pnr).toUpperCase());
+  if (!booking) {
+    return res.status(404).json({ error: 'booking not found' });
+  }
+
+  if (booking.status === 'cancelled') {
+    // Idempotent replay: ignore the request body entirely so a second refund
+    // payload can never overwrite the receipt persisted by the first cancel call.
+    return res.status(200).json({
+      pnr: booking.pnr,
+      status: booking.status,
+      cancelledAt: booking.cancelledAt,
+      refund: booking.refund,
+      alreadyCancelled: true,
+    });
+  }
+
+  const { refund } = req.body || {};
+  if (refund !== undefined && refund !== null && !isValidRefund(refund)) {
+    return res.status(400).json({ error: 'refund must include amount, currency, refundId, and status' });
+  }
+
+  booking.status = 'cancelled';
+  booking.cancelledAt = new Date().toISOString();
+  booking.refund = refund || null;
+
+  return res.status(200).json({
+    pnr: booking.pnr,
+    status: booking.status,
+    cancelledAt: booking.cancelledAt,
+    refund: booking.refund,
+    alreadyCancelled: false,
+  });
 });
 
 app.listen(3304, () => console.log('airline-booking on :3304'));
