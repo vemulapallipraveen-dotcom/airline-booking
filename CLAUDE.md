@@ -18,14 +18,9 @@
 - POST /bookings
 - GET /bookings/:pnr
 - POST /bookings/:pnr/cancel
-- GET /bookings/${create.body.pnr}
-- GET /bookings/ZZZZZZ
-- GET /bookings/${create.body.pnr.toLowerCase()}
-- POST /bookings/ZZZZZZ/cancel
-- POST /bookings/${create.body.pnr}/cancel
-- POST /bookings/${create.body.pnr.toLowerCase()}/cancel
 
 ## Key files
+- CLAUDE.md
 - README.md
 - package-lock.json
 - package.json
