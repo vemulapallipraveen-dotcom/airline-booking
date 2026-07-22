@@ -1,5 +1,6 @@
-// airline-booking — Booking store + retrieval. POST /bookings creates a booking (returns PNR); GET /bookings/{pnr} retrieves it.
-// Implements the pinned `bookings` contract (.contracts/bookings/bookings.openapi.yaml).
+// airline-booking — Booking store + retrieval. POST /bookings creates a booking (returns PNR); GET /bookings/{pnr}
+// retrieves it; POST /bookings/{pnr}/cancel cancels it (idempotent).
+// Implements the pinned `booking-bookings` contract (.contracts/booking-bookings/bookings.openapi.yaml).
 const express = require('express');
 const app = express();
 app.use(express.json());
@@ -29,12 +30,29 @@ function isValidEmail(v) {
   return typeof v === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 }
 
+function isNonNegativeNumber(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0;
+}
+
+// Shape check for the optional refund receipt on POST /bookings/{pnr}/cancel.
+function isValidRefund(v) {
+  return (
+    v !== null &&
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    isNonNegativeNumber(v.amount) &&
+    isNonEmptyString(v.currency) &&
+    isNonEmptyString(v.refundId) &&
+    isNonEmptyString(v.status)
+  );
+}
+
 app.get('/health', (req, res) => res.json({ status: 'ok', service: 'airline-booking' }));
 
 // POST /bookings — create a booking record and return its PNR.
 app.post('/bookings', (req, res) => {
   const body = req.body || {};
-  const { flightId, passenger, paymentId } = body;
+  const { flightId, passenger, paymentId, amount, currency, refundable, cancellationFee } = body;
 
   if (!isNonEmptyString(flightId)) {
     return res.status(400).json({ error: 'flightId is required' });
@@ -54,6 +72,18 @@ app.post('/bookings', (req, res) => {
   if (!isValidEmail(passenger.email)) {
     return res.status(400).json({ error: 'passenger.email is required and must be a valid email' });
   }
+  if (amount !== undefined && !isNonNegativeNumber(amount)) {
+    return res.status(400).json({ error: 'amount must be a non-negative number' });
+  }
+  if (currency !== undefined && !isNonEmptyString(currency)) {
+    return res.status(400).json({ error: 'currency must be a non-empty string' });
+  }
+  if (refundable !== undefined && typeof refundable !== 'boolean') {
+    return res.status(400).json({ error: 'refundable must be a boolean' });
+  }
+  if (cancellationFee !== undefined && !isNonNegativeNumber(cancellationFee)) {
+    return res.status(400).json({ error: 'cancellationFee must be a non-negative number' });
+  }
 
   const pnr = generatePnr();
   const booking = {
@@ -65,8 +95,16 @@ app.post('/bookings', (req, res) => {
       email: passenger.email,
     },
     paymentId,
+    // Fare-policy snapshot: this service owns its own copy, taken at creation time,
+    // and never calls back to Shopping to re-derive it.
+    amount: amount !== undefined ? amount : null,
+    currency: currency !== undefined ? currency : null,
+    refundable: refundable !== undefined ? refundable : false,
+    cancellationFee: cancellationFee !== undefined ? cancellationFee : 0,
     status: 'confirmed',
     createdAt: new Date().toISOString(),
+    cancelledAt: null,
+    refund: null,
   };
   bookings.set(pnr, booking);
 
@@ -82,6 +120,45 @@ app.get('/bookings/:pnr', (req, res) => {
   return res.status(200).json(booking);
 });
 
-app.listen(3304, () => console.log('airline-booking on :3304'));
+// POST /bookings/{pnr}/cancel — cancel a booking (idempotent).
+app.post('/bookings/:pnr/cancel', (req, res) => {
+  const booking = bookings.get(String(req.params.pnr).toUpperCase());
+  if (!booking) {
+    return res.status(404).json({ error: 'booking not found' });
+  }
+
+  if (booking.status === 'cancelled') {
+    // Idempotent replay: ignore the request body entirely so a second refund
+    // payload can never overwrite the receipt persisted by the first cancel call.
+    return res.status(200).json({
+      pnr: booking.pnr,
+      status: booking.status,
+      cancelledAt: booking.cancelledAt,
+      refund: booking.refund,
+      alreadyCancelled: true,
+    });
+  }
+
+  const { refund } = req.body || {};
+  if (refund !== undefined && refund !== null && !isValidRefund(refund)) {
+    return res.status(400).json({ error: 'refund must include amount, currency, refundId, and status' });
+  }
+
+  booking.status = 'cancelled';
+  booking.cancelledAt = new Date().toISOString();
+  booking.refund = refund || null;
+
+  return res.status(200).json({
+    pnr: booking.pnr,
+    status: booking.status,
+    cancelledAt: booking.cancelledAt,
+    refund: booking.refund,
+    alreadyCancelled: false,
+  });
+});
+
+if (require.main === module) {
+  app.listen(3304, () => console.log('airline-booking on :3304'));
+}
 
 module.exports = app;
