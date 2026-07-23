@@ -52,7 +52,7 @@ app.get('/health', (req, res) => res.json({ status: 'ok', service: 'airline-book
 // POST /bookings — create a booking record and return its PNR.
 app.post('/bookings', (req, res) => {
   const body = req.body || {};
-  const { flightId, passenger, paymentId, amount, currency, refundable, cancellationFee } = body;
+  const { flightId, passengers, paymentId, amount, currency, refundable, cancellationFee } = body;
 
   if (!isNonEmptyString(flightId)) {
     return res.status(400).json({ error: 'flightId is required' });
@@ -60,17 +60,23 @@ app.post('/bookings', (req, res) => {
   if (!isNonEmptyString(paymentId)) {
     return res.status(400).json({ error: 'paymentId is required' });
   }
-  if (passenger === null || typeof passenger !== 'object' || Array.isArray(passenger)) {
-    return res.status(400).json({ error: 'passenger is required' });
+  if (!Array.isArray(passengers) || passengers.length < 1 || passengers.length > 9) {
+    return res.status(400).json({ error: 'passengers is required and must be an array of 1 to 9 passengers' });
   }
-  if (!isNonEmptyString(passenger.firstName)) {
-    return res.status(400).json({ error: 'passenger.firstName is required' });
-  }
-  if (!isNonEmptyString(passenger.lastName)) {
-    return res.status(400).json({ error: 'passenger.lastName is required' });
-  }
-  if (!isValidEmail(passenger.email)) {
-    return res.status(400).json({ error: 'passenger.email is required and must be a valid email' });
+  for (let i = 0; i < passengers.length; i++) {
+    const passenger = passengers[i];
+    if (passenger === null || typeof passenger !== 'object' || Array.isArray(passenger)) {
+      return res.status(400).json({ error: `passengers[${i}] is required` });
+    }
+    if (!isNonEmptyString(passenger.firstName)) {
+      return res.status(400).json({ error: `passengers[${i}].firstName is required` });
+    }
+    if (!isNonEmptyString(passenger.lastName)) {
+      return res.status(400).json({ error: `passengers[${i}].lastName is required` });
+    }
+    if (!isValidEmail(passenger.email)) {
+      return res.status(400).json({ error: `passengers[${i}].email is required and must be a valid email` });
+    }
   }
   if (amount !== undefined && !isNonNegativeNumber(amount)) {
     return res.status(400).json({ error: 'amount must be a non-negative number' });
@@ -86,18 +92,22 @@ app.post('/bookings', (req, res) => {
   }
 
   const pnr = generatePnr();
+  const passengerCount = passengers.length;
+  const bookingAmount = amount !== undefined ? amount : null;
   const booking = {
     pnr,
     flightId,
-    passenger: {
+    passengers: passengers.map((passenger) => ({
       firstName: passenger.firstName,
       lastName: passenger.lastName,
       email: passenger.email,
-    },
+    })),
+    passengerCount,
     paymentId,
     // Fare-policy snapshot: this service owns its own copy, taken at creation time,
     // and never calls back to Shopping to re-derive it.
-    amount: amount !== undefined ? amount : null,
+    amount: bookingAmount,
+    totalAmount: bookingAmount !== null ? bookingAmount * passengerCount : null,
     currency: currency !== undefined ? currency : null,
     refundable: refundable !== undefined ? refundable : false,
     cancellationFee: cancellationFee !== undefined ? cancellationFee : 0,
