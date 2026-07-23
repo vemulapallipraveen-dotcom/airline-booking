@@ -140,6 +140,31 @@ describe('POST /bookings', () => {
     expect(res.body.error).toMatch(/passengers\[1\].firstName/);
   });
 
+  it('400s when a passenger lastName is missing', async () => {
+    const res = await createBooking({ passengers: [{ ...validPassenger(), lastName: '' }] });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/passengers\[0\].lastName/);
+  });
+
+  it.each([
+    ['null', null],
+    ['a string', 'not-an-object'],
+    ['a number', 42],
+    ['an array', ['nested']],
+  ])('400s when a passenger entry is %s instead of an object', async (_label, badEntry) => {
+    const res = await createBooking({ passengers: [badEntry] });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/passengers\[0\]/);
+  });
+
+  it('strips unexpected fields from each passenger before storing', async () => {
+    const create = await createBooking({
+      passengers: [{ ...validPassenger(), passengerId: 'should-not-be-stored', frequentFlyer: 'GOLD' }],
+    });
+    const get = await request(app).get(`/bookings/${create.body.pnr}`);
+    expect(get.body.passengers).toEqual([validPassenger()]);
+  });
+
   it('400s when amount is negative', async () => {
     const res = await createBooking({ amount: -1 });
     expect(res.status).toBe(400);
