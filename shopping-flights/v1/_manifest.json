@@ -1,11 +1,11 @@
 {
-  "missionId": "MIS-6",
+  "missionId": "MIS-7",
   "name": "shopping-flights",
   "version": 1,
   "files": [
     {
       "path": "flights.openapi.yaml",
-      "sha256": "cc84ce3c54936ddfda08c7f8a88fa620da6f0082c16957dbe664fa08146aa4e5"
+      "sha256": "1511a15cc38d2b10504440bdb3c7dbb94f689b26ebda0ec77092cfc53e32a4c1"
     }
   ]
 }

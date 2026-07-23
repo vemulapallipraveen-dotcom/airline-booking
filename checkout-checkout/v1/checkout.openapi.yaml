@@ -1,11 +1,12 @@
 openapi: 3.0.3
 info:
   title: airline-checkout
-  version: 1.1.0
+  version: 1.2.0
   description: >
     Checkout orchestration contract owned by the Checkout pod (CHE).
-    v1.1.0 adds optional fare-policy fields to POST /checkout and a new
-    POST /checkout/cancel that orchestrates Payment refund + Booking cancel (MIS-6).
+    v1.2.0 replaces the single `passenger` on POST /checkout with a `passengers`
+    array (1-9), charges Payment for the whole party's total fare, and returns
+    that `totalAmount` in the response (MIS-7, multiple passengers).
 servers:
   - url: http://localhost:3303
 paths:
@@ -29,7 +30,7 @@ paths:
                     example: airline-checkout
   /checkout:
     post:
-      summary: Purchase a flight (charge payment, then create booking)
+      summary: Purchase a flight for one or more passengers (charge payment, then create booking)
       requestBody:
         required: true
         content:
@@ -38,7 +39,7 @@ paths:
               $ref: '#/components/schemas/CheckoutRequest'
       responses:
         '200':
-          description: Checkout outcome. A business decline is a 200 with status=payment_failed and pnr=null.
+          description: Checkout outcome. A business decline is a 200 with status=payment_failed, pnr=null, totalAmount=null.
           content:
             application/json:
               schema:
@@ -57,7 +58,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /checkout/cancel:
     post:
-      summary: Cancel a confirmed booking and refund it per its fare's cancellation policy
+      summary: Cancel a confirmed booking and refund it per its fare's cancellation policy, for all passengers on the booking
       requestBody:
         required: true
         content:
@@ -73,6 +74,7 @@ paths:
           description: >
             Cancelled. If the booking was already cancelled, this returns the existing
             cancelled state and refund receipt without issuing a second refund (idempotent).
+            The refund amount reflects all passengers on the booking.
           content:
             application/json:
               schema:
@@ -106,18 +108,25 @@ components:
           format: email
     CheckoutRequest:
       type: object
-      required: [flightId, passenger, paymentToken]
+      required: [flightId, passengers, paymentToken]
       properties:
         flightId:
           type: string
-        passenger:
-          $ref: '#/components/schemas/Passenger'
+        passengers:
+          type: array
+          minItems: 1
+          maxItems: 9
+          items:
+            $ref: '#/components/schemas/Passenger'
         paymentToken:
           type: string
         amount:
           type: number
           exclusiveMinimum: 0
           default: 249.99
+          description: >
+            Per-passenger fare amount, in `currency` (from Shopping's Fare.amount).
+            The party's totalAmount charged is amount * passengers.length.
         currency:
           type: string
           default: USD
@@ -132,11 +141,11 @@ components:
           minimum: 0
           default: 0
           description: >
-            From the selected Fare's cancellation policy (Shopping's Fare.cancellationFee);
-            forwarded to Booking as a fare-policy snapshot.
+            Per-passenger fee, from the selected Fare's cancellation policy (Shopping's
+            Fare.cancellationFee); forwarded to Booking as a fare-policy snapshot.
     CheckoutResponse:
       type: object
-      required: [pnr, status]
+      required: [pnr, status, totalAmount]
       properties:
         pnr:
           type: string
@@ -144,6 +153,12 @@ components:
         status:
           type: string
           enum: [confirmed, payment_failed]
+        totalAmount:
+          type: number
+          nullable: true
+          description: >
+            Total amount charged for all passengers (amount * passengers.length).
+            Null when status is payment_failed.
     RefundInfo:
       type: object
       required: [amount, currency, status]
@@ -151,6 +166,7 @@ components:
         amount:
           type: number
           minimum: 0
+          description: Total refund across all passengers on the booking.
         currency:
           type: string
         status:

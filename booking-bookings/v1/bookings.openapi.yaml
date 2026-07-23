@@ -1,11 +1,12 @@
 openapi: 3.0.3
 info:
   title: airline-booking
-  version: 1.1.0
+  version: 1.2.0
   description: >
     Booking contract owned by the Booking pod (BOO).
-    v1.1.0 adds a fare-policy snapshot on creation, a cancelled status,
-    a refund receipt, and POST /bookings/{pnr}/cancel (MIS-6, cancel + refund).
+    v1.2.0 replaces the single `passenger` with a `passengers` array (1-9) on booking
+    creation and retrieval, and adds `passengerCount` and `totalAmount` to the Booking
+    resource (MIS-7, multiple passengers).
 servers:
   - url: http://localhost:3304
 paths:
@@ -29,7 +30,7 @@ paths:
                     example: airline-booking
   /bookings:
     post:
-      summary: Create a booking
+      summary: Create a booking for one or more passengers
       requestBody:
         required: true
         content:
@@ -121,18 +122,22 @@ components:
           format: email
     CreateBookingRequest:
       type: object
-      required: [flightId, passenger, paymentId]
+      required: [flightId, passengers, paymentId]
       properties:
         flightId:
           type: string
-        passenger:
-          $ref: '#/components/schemas/Passenger'
+        passengers:
+          type: array
+          minItems: 1
+          maxItems: 9
+          items:
+            $ref: '#/components/schemas/Passenger'
         paymentId:
           type: string
         amount:
           type: number
           minimum: 0
-          description: Fare amount charged for this booking.
+          description: Per-passenger fare amount charged for this booking (unit price).
         currency:
           type: string
           example: USD
@@ -144,7 +149,7 @@ components:
           type: number
           minimum: 0
           default: 0
-          description: Snapshot of the purchased fare's cancellation policy (Shopping's Fare.cancellationFee).
+          description: Snapshot of the purchased fare's per-passenger cancellation fee (Shopping's Fare.cancellationFee).
     RefundInfo:
       type: object
       required: [amount, currency, refundId, status]
@@ -166,17 +171,26 @@ components:
             - $ref: '#/components/schemas/RefundInfo'
           description: >
             Optional refund receipt to persist on the booking, supplied by Checkout
-            after a successful Payment refund.
+            after a successful Payment refund. Represents the total refund for all
+            passengers on this booking.
     Booking:
       type: object
-      required: [pnr, flightId, passenger, paymentId, status, createdAt, cancelledAt, refund]
+      required: [pnr, flightId, passengers, passengerCount, paymentId, status, createdAt, cancelledAt, refund]
       properties:
         pnr:
           type: string
         flightId:
           type: string
-        passenger:
-          $ref: '#/components/schemas/Passenger'
+        passengers:
+          type: array
+          minItems: 1
+          maxItems: 9
+          items:
+            $ref: '#/components/schemas/Passenger'
+        passengerCount:
+          type: integer
+          minimum: 1
+          description: Number of passengers on this booking (passengers.length).
         paymentId:
           type: string
         status:
@@ -185,6 +199,11 @@ components:
         amount:
           type: number
           nullable: true
+          description: Per-passenger fare amount snapshot (unit price).
+        totalAmount:
+          type: number
+          nullable: true
+          description: amount * passengerCount, snapshotted at creation. Null exactly when amount is null.
         currency:
           type: string
           nullable: true
@@ -194,6 +213,7 @@ components:
         cancellationFee:
           type: number
           default: 0
+          description: Per-passenger cancellation fee snapshot.
         createdAt:
           type: string
           format: date-time

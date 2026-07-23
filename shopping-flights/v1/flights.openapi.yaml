@@ -1,10 +1,12 @@
 openapi: 3.0.3
 info:
   title: airline-flight-shopping
-  version: 1.1.0
+  version: 1.2.0
   description: >
     Flight search contract owned by the Shopping pod (SHO).
-    v1.1.0 adds refundable/cancellationFee to Fare (MIS-6, cancel + refund).
+    v1.2.0 adds an optional `passengers` party-size parameter to GET /flights and a
+    per-fare `seatsAvailable` capacity, so multi-passenger searches only return fares
+    that can seat the whole party (MIS-7, multiple passengers).
 servers:
   - url: http://localhost:3301
 paths:
@@ -47,9 +49,23 @@ paths:
             type: string
             format: date
             description: ISO 8601 calendar date (YYYY-MM-DD)
+        - name: passengers
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 9
+            default: 1
+          description: >
+            Party size. When greater than 1, a Fare is only included in the response
+            if its seatsAvailable is >= passengers; a Flight with no qualifying fares
+            is omitted from the results entirely.
       responses:
         '200':
-          description: Matching flights (empty array if none match)
+          description: >
+            Matching flights (empty array if none match, or none have enough seats
+            for the requested party size).
           content:
             application/json:
               schema:
@@ -57,7 +73,7 @@ paths:
                 items:
                   $ref: '#/components/schemas/Flight'
         '400':
-          description: Missing or invalid query parameters
+          description: Missing or invalid query parameters (including passengers outside [1,9])
           content:
             application/json:
               schema:
@@ -66,7 +82,7 @@ components:
   schemas:
     Fare:
       type: object
-      required: [cabin, amount, currency, refundable, cancellationFee]
+      required: [cabin, amount, currency, refundable, cancellationFee, seatsAvailable]
       properties:
         cabin:
           type: string
@@ -74,6 +90,7 @@ components:
         amount:
           type: number
           minimum: 0
+          description: Per-passenger fare amount, in `currency`.
         currency:
           type: string
           example: USD
@@ -86,9 +103,15 @@ components:
           type: number
           minimum: 0
           description: >
-            Non-negative amount, in this fare's currency, withheld from the refund
-            when refundable is true (refund = amount - cancellationFee, floored at 0).
-            Meaningless when refundable is false.
+            Non-negative amount, in this fare's currency, withheld per passenger from
+            the refund when refundable is true (refund = amount - cancellationFee per
+            passenger, floored at 0). Meaningless when refundable is false.
+        seatsAvailable:
+          type: integer
+          minimum: 0
+          description: >
+            Remaining seats in this cabin for this flight. A search whose `passengers`
+            party size exceeds this value will not return this fare.
     Flight:
       type: object
       required: [id, origin, destination, date, carrier, flightNumber, departTime, arriveTime, fares]
