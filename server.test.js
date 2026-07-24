@@ -10,7 +10,7 @@ function createBooking(overrides = {}) {
     .post('/bookings')
     .send({
       flightId: 'FL123',
-      passenger: validPassenger(),
+      passengers: [validPassenger()],
       paymentId: 'PAY-1',
       ...overrides,
     });
@@ -48,9 +48,64 @@ describe('POST /bookings', () => {
     const create = await createBooking();
     const get = await request(app).get(`/bookings/${create.body.pnr}`);
     expect(get.body.amount).toBeNull();
+    expect(get.body.totalAmount).toBeNull();
     expect(get.body.currency).toBeNull();
     expect(get.body.refundable).toBe(false);
     expect(get.body.cancellationFee).toBe(0);
+  });
+
+  it('derives passengerCount and totalAmount from the passengers array and per-passenger amount', async () => {
+    const passengers = [validPassenger(), { firstName: 'Alan', lastName: 'Turing', email: 'alan@example.com' }];
+    const create = await createBooking({ passengers, amount: 100 });
+    const get = await request(app).get(`/bookings/${create.body.pnr}`);
+    expect(get.body.passengers).toEqual(passengers);
+    expect(get.body.passengerCount).toBe(2);
+    expect(get.body.amount).toBe(100);
+    expect(get.body.totalAmount).toBe(200);
+  });
+
+  it('treats an explicit amount of 0 as distinct from an omitted amount', async () => {
+    const create = await createBooking({ amount: 0 });
+    const get = await request(app).get(`/bookings/${create.body.pnr}`);
+    expect(get.body.amount).toBe(0);
+    expect(get.body.totalAmount).toBe(0);
+  });
+
+  it('accepts the maximum of 9 passengers', async () => {
+    const passengers = Array.from({ length: 9 }, (_, i) => ({
+      firstName: `First${i}`,
+      lastName: `Last${i}`,
+      email: `p${i}@example.com`,
+    }));
+    const create = await createBooking({ passengers });
+    expect(create.status).toBe(201);
+    const get = await request(app).get(`/bookings/${create.body.pnr}`);
+    expect(get.body.passengerCount).toBe(9);
+  });
+
+  it('400s when passengers is missing', async () => {
+    const res = await createBooking({ passengers: undefined });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/passengers/);
+  });
+
+  it('400s when passengers is an empty array', async () => {
+    const res = await createBooking({ passengers: [] });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/passengers/);
+  });
+
+  it('400s when passengers has more than 9 entries', async () => {
+    const passengers = Array.from({ length: 10 }, () => validPassenger());
+    const res = await createBooking({ passengers });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/passengers/);
+  });
+
+  it('400s when passengers is not an array', async () => {
+    const res = await createBooking({ passengers: validPassenger() });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/passengers/);
   });
 
   it('initializes status, cancelledAt, and refund for a new booking', async () => {
@@ -71,9 +126,43 @@ describe('POST /bookings', () => {
     expect(res.body.error).toMatch(new RegExp(field));
   });
 
-  it('400s when passenger.email is invalid', async () => {
-    const res = await createBooking({ passenger: { ...validPassenger(), email: 'not-an-email' } });
+  it('400s when a passenger email is invalid', async () => {
+    const res = await createBooking({ passengers: [{ ...validPassenger(), email: 'not-an-email' }] });
     expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/passengers\[0\].email/);
+  });
+
+  it('400s identifying the offending index when a later passenger is malformed', async () => {
+    const res = await createBooking({
+      passengers: [validPassenger(), { firstName: '', lastName: 'Turing', email: 'alan@example.com' }],
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/passengers\[1\].firstName/);
+  });
+
+  it('400s when a passenger lastName is missing', async () => {
+    const res = await createBooking({ passengers: [{ ...validPassenger(), lastName: '' }] });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/passengers\[0\].lastName/);
+  });
+
+  it.each([
+    ['null', null],
+    ['a string', 'not-an-object'],
+    ['a number', 42],
+    ['an array', ['nested']],
+  ])('400s when a passenger entry is %s instead of an object', async (_label, badEntry) => {
+    const res = await createBooking({ passengers: [badEntry] });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/passengers\[0\]/);
+  });
+
+  it('strips unexpected fields from each passenger before storing', async () => {
+    const create = await createBooking({
+      passengers: [{ ...validPassenger(), passengerId: 'should-not-be-stored', frequentFlyer: 'GOLD' }],
+    });
+    const get = await request(app).get(`/bookings/${create.body.pnr}`);
+    expect(get.body.passengers).toEqual([validPassenger()]);
   });
 
   it('400s when amount is negative', async () => {
