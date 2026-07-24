@@ -1,11 +1,11 @@
 {
-  "missionId": "MIS-7",
+  "missionId": "MIS-8",
   "name": "booking-bookings",
   "version": 1,
   "files": [
     {
       "path": "bookings.openapi.yaml",
-      "sha256": "320d446fcf1e8815722793c9b30c0fcec490eaddab4123910ca0d152feb15237"
+      "sha256": "71078bba1efe5f5c8c798e9831db937d701cc82dc9ad3648564e378d5010043f"
     }
   ]
 }

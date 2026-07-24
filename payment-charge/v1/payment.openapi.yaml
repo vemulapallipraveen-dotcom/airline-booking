@@ -1,0 +1,146 @@
+openapi: 3.0.3
+info:
+  title: airline-payment
+  version: 1.0.0
+  description: >
+    Payment charge/refund contract owned by the Payment pod (PAY), pinned for
+    the first time in MIS-8 so Checkout (CHE) can build/test against a formal
+    interface. Documents the existing POST /payments/charge and POST
+    /payments/refund behavior exactly as implemented; no request/response
+    shape changes in this mission. Payment is charged/refunded a single flat
+    `amount` per call — it has no notion of passenger count or passenger type;
+    callers (Checkout) are responsible for summing per-passenger-type fares
+    into that flat amount before calling.
+servers:
+  - url: http://localhost:3302
+paths:
+  /health:
+    get:
+      summary: Health check
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service]
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  service:
+                    type: string
+                    example: airline-payment
+  /payments/charge:
+    post:
+      summary: Charge a payment token for a flat amount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChargeRequest'
+      responses:
+        '200':
+          description: >
+            Charge outcome. A business decline (token === "tok_decline") is a
+            200 with status=declined; every other token succeeds.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeResponse'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /payments/refund:
+    post:
+      summary: Refund a previously-charged payment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundRequest'
+      responses:
+        '200':
+          description: Refund issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundResponse'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unknown paymentId (not found, or process restarted since the charge)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  schemas:
+    ChargeRequest:
+      type: object
+      required: [amount, currency, token]
+      properties:
+        amount:
+          type: number
+          exclusiveMinimum: 0
+          description: >
+            Flat total amount to charge, in `currency`. For a multi-passenger,
+            multi-type party, callers must pre-sum every passenger's
+            type-specific fare into this single value.
+        currency:
+          type: string
+          description: ISO 4217 currency code.
+        token:
+          type: string
+          description: Payment token. The literal value "tok_decline" always declines; every other value succeeds.
+    ChargeResponse:
+      type: object
+      required: [paymentId, status]
+      properties:
+        paymentId:
+          type: string
+          example: pay_000123
+        status:
+          type: string
+          enum: [succeeded, declined]
+    RefundRequest:
+      type: object
+      required: [paymentId, amount, currency]
+      properties:
+        paymentId:
+          type: string
+          description: Must match a paymentId previously returned by POST /payments/charge.
+        amount:
+          type: number
+          exclusiveMinimum: 0
+          description: >
+            Flat total refund amount, in `currency`. Not cross-checked against
+            the original charge's amount/currency.
+        currency:
+          type: string
+    RefundResponse:
+      type: object
+      required: [refundId, status]
+      properties:
+        refundId:
+          type: string
+          example: rfnd_000123
+        status:
+          type: string
+          enum: [refunded]
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

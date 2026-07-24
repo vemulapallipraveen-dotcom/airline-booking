@@ -1,12 +1,16 @@
 openapi: 3.0.3
 info:
   title: airline-flight-shopping
-  version: 1.2.0
+  version: 2.0.0
   description: >
     Flight search contract owned by the Shopping pod (SHO).
-    v1.2.0 adds an optional `passengers` party-size parameter to GET /flights and a
-    per-fare `seatsAvailable` capacity, so multi-passenger searches only return fares
-    that can seat the whole party (MIS-7, multiple passengers).
+    v2.0.0 replaces each Fare's flat `amount` with a `pricing` object giving a
+    distinct per-passenger fare for each passenger type (adult/senior/child),
+    so downstream services can charge the correct amount for a mixed party
+    (MIS-8, passenger type selection). The `passengers` party-size query
+    parameter and per-fare `seatsAvailable` capacity check are unchanged from
+    v1.2.0: seat availability is still checked against total party size only,
+    independent of the adult/senior/child composition of that party.
 servers:
   - url: http://localhost:3301
 paths:
@@ -58,8 +62,9 @@ paths:
             maximum: 9
             default: 1
           description: >
-            Party size. When greater than 1, a Fare is only included in the response
-            if its seatsAvailable is >= passengers; a Flight with no qualifying fares
+            Total party size, regardless of passenger type mix. When greater
+            than 1, a Fare is only included in the response if its
+            seatsAvailable is >= passengers; a Flight with no qualifying fares
             is omitted from the results entirely.
       responses:
         '200':
@@ -80,17 +85,35 @@ paths:
                 $ref: '#/components/schemas/Error'
 components:
   schemas:
+    Pricing:
+      type: object
+      required: [adult, senior, child]
+      properties:
+        adult:
+          type: number
+          minimum: 0
+          description: Per-passenger fare amount, in `currency`, for one adult passenger.
+        senior:
+          type: number
+          minimum: 0
+          description: Per-passenger fare amount, in `currency`, for one senior passenger.
+        child:
+          type: number
+          minimum: 0
+          description: Per-passenger fare amount, in `currency`, for one child passenger.
     Fare:
       type: object
-      required: [cabin, amount, currency, refundable, cancellationFee, seatsAvailable]
+      required: [cabin, pricing, currency, refundable, cancellationFee, seatsAvailable]
       properties:
         cabin:
           type: string
           enum: [economy, premium, business, first]
-        amount:
-          type: number
-          minimum: 0
-          description: Per-passenger fare amount, in `currency`.
+        pricing:
+          allOf:
+            - $ref: '#/components/schemas/Pricing'
+          description: >
+            Per-passenger-type fare amounts for this cabin. Replaces the flat
+            `amount` field from v1.2.0.
         currency:
           type: string
           example: USD
@@ -99,19 +122,22 @@ components:
           description: >
             Whether this fare can be cancelled for a refund. When false, cancelling
             this fare always yields a refund of 0, regardless of cancellationFee.
+            Applies uniformly to every passenger type.
         cancellationFee:
           type: number
           minimum: 0
           description: >
             Non-negative amount, in this fare's currency, withheld per passenger from
-            the refund when refundable is true (refund = amount - cancellationFee per
-            passenger, floored at 0). Meaningless when refundable is false.
+            the refund when refundable is true (refund = fareAmount - cancellationFee
+            per passenger, floored at 0), independent of passenger type. Meaningless
+            when refundable is false.
         seatsAvailable:
           type: integer
           minimum: 0
           description: >
-            Remaining seats in this cabin for this flight. A search whose `passengers`
-            party size exceeds this value will not return this fare.
+            Remaining seats in this cabin for this flight, independent of passenger
+            type. A search whose `passengers` party size exceeds this value will not
+            return this fare.
     Flight:
       type: object
       required: [id, origin, destination, date, carrier, flightNumber, departTime, arriveTime, fares]

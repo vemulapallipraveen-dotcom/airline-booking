@@ -1,12 +1,16 @@
 openapi: 3.0.3
 info:
   title: airline-booking
-  version: 1.2.0
+  version: 2.0.0
   description: >
     Booking contract owned by the Booking pod (BOO).
-    v1.2.0 replaces the single `passenger` with a `passengers` array (1-9) on booking
-    creation and retrieval, and adds `passengerCount` and `totalAmount` to the Booking
-    resource (MIS-7, multiple passengers).
+    v2.0.0 adds a required `type` (adult/senior/child) and an optional
+    `fareAmount` to each Passenger, replacing the booking-level flat `amount`
+    field from v1.2.0. `totalAmount` is now the sum of every passenger's
+    `fareAmount` (null if any passenger's fareAmount is null), so a party can
+    be charged different amounts per passenger type. Booking creation now
+    also requires at least one passenger with type=adult (MIS-8, passenger
+    type selection).
 servers:
   - url: http://localhost:3304
 paths:
@@ -49,7 +53,9 @@ paths:
                   pnr:
                     type: string
         '400':
-          description: Validation error
+          description: >
+            Validation error, including a passengers array with no adult
+            (error message "passengers must include at least one adult").
           content:
             application/json:
               schema:
@@ -111,7 +117,7 @@ components:
   schemas:
     Passenger:
       type: object
-      required: [firstName, lastName, email]
+      required: [firstName, lastName, email, type]
       properties:
         firstName:
           type: string
@@ -120,6 +126,19 @@ components:
         email:
           type: string
           format: email
+        type:
+          type: string
+          enum: [adult, senior, child]
+          description: Passenger type used to price this passenger (Shopping's Fare.pricing key).
+        fareAmount:
+          type: number
+          minimum: 0
+          nullable: true
+          description: >
+            Per-passenger fare amount charged for this passenger, in the booking's
+            `currency` (typically Shopping's Fare.pricing[type], forwarded by
+            Checkout). Optional; when any passenger's fareAmount is null, the
+            booking's totalAmount is null.
     CreateBookingRequest:
       type: object
       required: [flightId, passengers, paymentId]
@@ -132,12 +151,9 @@ components:
           maxItems: 9
           items:
             $ref: '#/components/schemas/Passenger'
+          description: Must include at least one passenger with type=adult.
         paymentId:
           type: string
-        amount:
-          type: number
-          minimum: 0
-          description: Per-passenger fare amount charged for this booking (unit price).
         currency:
           type: string
           example: USD
@@ -149,7 +165,9 @@ components:
           type: number
           minimum: 0
           default: 0
-          description: Snapshot of the purchased fare's per-passenger cancellation fee (Shopping's Fare.cancellationFee).
+          description: >
+            Snapshot of the purchased fare's per-passenger cancellation fee
+            (Shopping's Fare.cancellationFee), independent of passenger type.
     RefundInfo:
       type: object
       required: [amount, currency, refundId, status]
@@ -196,14 +214,12 @@ components:
         status:
           type: string
           enum: [confirmed, cancelled]
-        amount:
-          type: number
-          nullable: true
-          description: Per-passenger fare amount snapshot (unit price).
         totalAmount:
           type: number
           nullable: true
-          description: amount * passengerCount, snapshotted at creation. Null exactly when amount is null.
+          description: >
+            Sum of every passengers[].fareAmount, snapshotted at creation. Null if
+            any passenger's fareAmount is null.
         currency:
           type: string
           nullable: true
@@ -213,7 +229,7 @@ components:
         cancellationFee:
           type: number
           default: 0
-          description: Per-passenger cancellation fee snapshot.
+          description: Per-passenger cancellation fee snapshot, independent of passenger type.
         createdAt:
           type: string
           format: date-time

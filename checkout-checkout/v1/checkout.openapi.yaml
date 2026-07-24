@@ -1,12 +1,15 @@
 openapi: 3.0.3
 info:
   title: airline-checkout
-  version: 1.2.0
+  version: 2.0.0
   description: >
     Checkout orchestration contract owned by the Checkout pod (CHE).
-    v1.2.0 replaces the single `passenger` on POST /checkout with a `passengers`
-    array (1-9), charges Payment for the whole party's total fare, and returns
-    that `totalAmount` in the response (MIS-7, multiple passengers).
+    v2.0.0 adds a required `type` (adult/senior/child) to each passenger and
+    replaces the flat per-passenger `amount` with a `pricing` object (one
+    amount per passenger type, from Shopping's Fare.pricing). Checkout charges
+    Payment for the sum of each passenger's type-specific fare and forwards
+    each passenger's resulting fareAmount to Booking. Requires at least one
+    passenger with type=adult (MIS-8, passenger type selection).
 servers:
   - url: http://localhost:3303
 paths:
@@ -45,7 +48,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/CheckoutResponse'
         '400':
-          description: Validation error
+          description: >
+            Validation error, including a passengers array with no adult
+            (error message "passengers must include at least one adult").
           content:
             application/json:
               schema:
@@ -74,7 +79,7 @@ paths:
           description: >
             Cancelled. If the booking was already cancelled, this returns the existing
             cancelled state and refund receipt without issuing a second refund (idempotent).
-            The refund amount reflects all passengers on the booking.
+            The refund amount reflects all passengers on the booking, independent of type.
           content:
             application/json:
               schema:
@@ -95,9 +100,25 @@ paths:
                 $ref: '#/components/schemas/Error'
 components:
   schemas:
+    Pricing:
+      type: object
+      required: [adult, senior, child]
+      properties:
+        adult:
+          type: number
+          exclusiveMinimum: 0
+          description: Per-passenger fare amount, in `currency`, for one adult passenger (Shopping's Fare.pricing.adult).
+        senior:
+          type: number
+          exclusiveMinimum: 0
+          description: Per-passenger fare amount, in `currency`, for one senior passenger (Shopping's Fare.pricing.senior).
+        child:
+          type: number
+          exclusiveMinimum: 0
+          description: Per-passenger fare amount, in `currency`, for one child passenger (Shopping's Fare.pricing.child).
     Passenger:
       type: object
-      required: [firstName, lastName, email]
+      required: [firstName, lastName, email, type]
       properties:
         firstName:
           type: string
@@ -106,9 +127,13 @@ components:
         email:
           type: string
           format: email
+        type:
+          type: string
+          enum: [adult, senior, child]
+          description: Passenger type; selects which `pricing` amount funds this passenger's fareAmount.
     CheckoutRequest:
       type: object
-      required: [flightId, passengers, paymentToken]
+      required: [flightId, passengers, paymentToken, pricing]
       properties:
         flightId:
           type: string
@@ -118,15 +143,16 @@ components:
           maxItems: 9
           items:
             $ref: '#/components/schemas/Passenger'
+          description: Must include at least one passenger with type=adult.
         paymentToken:
           type: string
-        amount:
-          type: number
-          exclusiveMinimum: 0
-          default: 249.99
+        pricing:
+          allOf:
+            - $ref: '#/components/schemas/Pricing'
           description: >
-            Per-passenger fare amount, in `currency` (from Shopping's Fare.amount).
-            The party's totalAmount charged is amount * passengers.length.
+            Per-passenger-type fare amounts (from Shopping's Fare.pricing). Each
+            passenger's fareAmount = pricing[passenger.type]; totalAmount charged
+            to Payment is the sum of every passenger's fareAmount.
         currency:
           type: string
           default: USD
@@ -141,8 +167,9 @@ components:
           minimum: 0
           default: 0
           description: >
-            Per-passenger fee, from the selected Fare's cancellation policy (Shopping's
-            Fare.cancellationFee); forwarded to Booking as a fare-policy snapshot.
+            Per-passenger fee, independent of passenger type, from the selected
+            Fare's cancellation policy (Shopping's Fare.cancellationFee); forwarded
+            to Booking as a fare-policy snapshot.
     CheckoutResponse:
       type: object
       required: [pnr, status, totalAmount]
@@ -157,8 +184,8 @@ components:
           type: number
           nullable: true
           description: >
-            Total amount charged for all passengers (amount * passengers.length).
-            Null when status is payment_failed.
+            Total amount charged for all passengers (sum of pricing[passenger.type]
+            over passengers). Null when status is payment_failed.
     RefundInfo:
       type: object
       required: [amount, currency, status]

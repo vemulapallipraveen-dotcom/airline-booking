@@ -1,0 +1,11 @@
+{
+  "missionId": "MIS-8",
+  "name": "payment-charge",
+  "version": 1,
+  "files": [
+    {
+      "path": "payment.openapi.yaml",
+      "sha256": "9f58fbbea5e02c8536441d05a0c0c9fb517fdb9415fb91869030dd93a8637d9a"
+    }
+  ]
+}
