@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bawarchi.internal/contracts/suite-auth/auth-db.schema.json",
+  "title": "SuiteAuthDb",
+  "description": "Logical row shapes for the shared SQLite identity store at tenant.json #/security/auth_db_path (default /opt/restaurant-ops/auth.db), owned and migrated by the suite_auth package's access layer. Consuming services must not write to this database directly -- all reads/writes go through suite_auth's Python API. This schema is the target shape for CAT's staff -> users migration (legacy staff table: id, name, pin_hash, role, active, sort_order, created_at, using pin_hash = HMAC(SECRET_KEY, 'staff-pin:'+pin)).",
+  "$defs": {
+    "User": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "role", "pin_hash", "pin_salt", "active", "sort_order", "failed_count", "locked_until", "created_at", "last_login"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["admin", "manager", "staff"] },
+        "pin_hash": {
+          "type": "string",
+          "description": "hashlib.scrypt digest, hex-encoded. Never the legacy HMAC(SECRET_KEY,'staff-pin:'+pin) value."
+        },
+        "pin_salt": {
+          "type": "string",
+          "description": "Per-user random salt, hex-encoded, generated at account creation or first post-migration login."
+        },
+        "active": { "type": "boolean" },
+        "sort_order": { "type": "integer", "minimum": 0 },
+        "failed_count": { "type": "integer", "minimum": 0 },
+        "locked_until": {
+          "type": ["integer", "null"],
+          "description": "Unix epoch seconds until which login is locked, or null if not locked."
+        },
+        "created_at": { "type": "integer", "minimum": 0 },
+        "last_login": { "type": ["integer", "null"] }
+      }
+    },
+    "LoginAuditEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "uid", "service", "result", "method", "ip", "at"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "uid": {
+          "type": ["integer", "null"],
+          "description": "null when the attempted name/PIN did not resolve to any user."
+        },
+        "service": {
+          "type": "string",
+          "description": "Which of the 6 suite services recorded this attempt, e.g. 'ops', 'quote', 'planner', 'assistant', 'banthi', 'printer'."
+        },
+        "result": { "type": "string", "enum": ["success", "fail_pin", "fail_locked", "fail_unknown_user"] },
+        "method": { "type": "string", "enum": ["pin", "admin_password", "legacy_bw_auth"] },
+        "ip": { "type": "string" },
+        "at": { "type": "integer", "minimum": 0, "description": "Unix epoch seconds." }
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "users": { "type": "array", "items": { "$ref": "#/$defs/User" } },
+    "login_audit": { "type": "array", "items": { "$ref": "#/$defs/LoginAuditEntry" } }
+  }
+}

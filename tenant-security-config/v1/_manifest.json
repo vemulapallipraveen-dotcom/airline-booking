@@ -1,0 +1,11 @@
+{
+  "missionId": "MIS-9",
+  "name": "tenant-security-config",
+  "version": 1,
+  "files": [
+    {
+      "path": "contracts/tenant-security-config/security-block.schema.json",
+      "sha256": "fd270bb7529cff2c0ee2ac7ce41ea89b2a1bf9baf1217d05c6af404bd4c9e6c2"
+    }
+  ]
+}

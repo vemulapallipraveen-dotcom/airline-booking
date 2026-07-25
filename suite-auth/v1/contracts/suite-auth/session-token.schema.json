@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bawarchi.internal/contracts/suite-auth/session-token.schema.json",
+  "title": "SuiteAuthSessionToken",
+  "description": "Payload signed with itsdangerous.URLSafeTimedSerializer using tenant.json #/security/suite_auth_secret (salt: tenant.json #/security/sso_salt, falls back to 'bawarchi-suite-auth' if unset). Carried in a cookie named by tenant.json #/security/session_cookie_name (default 'suite_auth'): httponly=true, secure=true, samesite=Lax, path=/, max_age = #/security/session_max_age_seconds (default 604800). Verified locally by suite_auth.verify_token()/current_user() in every consuming service -- there is no network hop for verification. During CAT's pilot migration window, the legacy 'bw_auth' HMAC cookie (HMAC(password, 'bawarchis-catering-auth')) remains independently valid and is NOT described by this schema; it is accepted by a separate dual-verify code path that never claims to satisfy this contract.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["uid", "name", "role", "auth_via", "iat", "exp"],
+  "properties": {
+    "uid": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "auth.db users.id. 0 is reserved for unattributed sessions produced by a legacy-cookie fallback and must never be treated as a real user."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "role": {
+      "type": "string",
+      "enum": ["admin", "manager", "staff"]
+    },
+    "auth_via": {
+      "type": "string",
+      "enum": ["pin", "admin_password", "legacy_bw_auth"],
+      "description": "How this session was established. 'legacy_bw_auth' is emitted only by a consuming service's dual-verify shim during migration and always pairs with uid=0."
+    },
+    "iat": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Unix epoch seconds, issued-at."
+    },
+    "exp": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Unix epoch seconds, iat + tenant.json #/security/session_max_age_seconds."
+    }
+  }
+}

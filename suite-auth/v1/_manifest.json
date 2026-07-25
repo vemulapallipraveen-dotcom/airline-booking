@@ -1,0 +1,15 @@
+{
+  "missionId": "MIS-9",
+  "name": "suite-auth",
+  "version": 1,
+  "files": [
+    {
+      "path": "contracts/suite-auth/session-token.schema.json",
+      "sha256": "9f8cbd9adbeaba41ff89c789f19da5a0cbf23e182482d0905ccb73bd47cef8bf"
+    },
+    {
+      "path": "contracts/suite-auth/auth-db.schema.json",
+      "sha256": "a6d278d715adba37fdc47fd86284839522e591d7e13dfa1ab775f5ae1459475b"
+    }
+  ]
+}

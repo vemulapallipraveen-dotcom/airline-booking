@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bawarchi.internal/contracts/tenant-security-config/security-block.schema.json",
+  "title": "TenantSecurityConfig",
+  "description": "New top-level 'security' object added to the shared tenant.json (source of truth: this repo, RES; distributed to all services by deploy.sh to the shared config path read via the TENANT_CONFIG env var). All fields are additive with safe defaults, so any service whose config_loader.py just does json.loads(...) and reads only known keys (every pod's loader today) is unaffected until it opts in.",
+  "type": "object",
+  "properties": {
+    "security": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["suite_auth_secret"],
+      "properties": {
+        "suite_auth_secret": {
+          "type": "string",
+          "minLength": 32,
+          "description": "Shared secret used by every service to sign/verify SuiteAuthSessionToken via itsdangerous. Must be identical across all 6 services -- distributed by deploy.sh alongside tenant.json."
+        },
+        "sso_salt": {
+          "type": "string",
+          "default": "bawarchi-suite-auth",
+          "description": "itsdangerous salt paired with suite_auth_secret."
+        },
+        "session_cookie_name": {
+          "type": "string",
+          "default": "suite_auth"
+        },
+        "session_max_age_seconds": {
+          "type": "integer",
+          "default": 604800,
+          "minimum": 300
+        },
+        "pin_length": {
+          "type": "integer",
+          "default": 4,
+          "minimum": 4,
+          "maximum": 8
+        },
+        "lockout_attempts": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 1
+        },
+        "lockout_minutes": {
+          "type": "integer",
+          "default": 15,
+          "minimum": 1
+        },
+        "auth_db_path": {
+          "type": "string",
+          "default": "/opt/restaurant-ops/auth.db"
+        },
+        "admin_password_env": {
+          "type": "string",
+          "default": "ADMIN_PASSWORD",
+          "description": "Name of the environment variable each service reads for the shared-password bootstrap/recovery path."
+        }
+      }
+    }
+  },
+  "required": ["security"]
+}
