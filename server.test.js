@@ -34,13 +34,20 @@ describe('POST /bookings', () => {
   });
 
   it('stores the fare-policy snapshot when provided', async () => {
-    const create = await createBooking({ amount: 250.5, currency: 'USD', refundable: true, cancellationFee: 25 });
+    const create = await createBooking({
+      amount: 250.5,
+      currency: 'USD',
+      refundable: true,
+      cancellationFee: 25,
+      economyFee: 15,
+    });
     const get = await request(app).get(`/bookings/${create.body.pnr}`);
     expect(get.body).toMatchObject({
       amount: 250.5,
       currency: 'USD',
       refundable: true,
       cancellationFee: 25,
+      economyFee: 15,
     });
   });
 
@@ -52,6 +59,22 @@ describe('POST /bookings', () => {
     expect(get.body.currency).toBeNull();
     expect(get.body.refundable).toBe(false);
     expect(get.body.cancellationFee).toBe(0);
+    expect(get.body.economyFee).toBe(0);
+  });
+
+  it('folds economyFee into totalAmount, scaled per passenger', async () => {
+    const passengers = [validPassenger(), { firstName: 'Alan', lastName: 'Turing', email: 'alan@example.com' }];
+    const create = await createBooking({ passengers, amount: 100, economyFee: 20 });
+    const get = await request(app).get(`/bookings/${create.body.pnr}`);
+    expect(get.body.economyFee).toBe(20);
+    expect(get.body.totalAmount).toBe(240);
+  });
+
+  it('treats an explicit economyFee of 0 the same as omitted', async () => {
+    const create = await createBooking({ amount: 100, economyFee: 0 });
+    const get = await request(app).get(`/bookings/${create.body.pnr}`);
+    expect(get.body.economyFee).toBe(0);
+    expect(get.body.totalAmount).toBe(100);
   });
 
   it('derives passengerCount and totalAmount from the passengers array and per-passenger amount', async () => {
@@ -175,6 +198,18 @@ describe('POST /bookings', () => {
     const res = await createBooking({ cancellationFee: -5 });
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/cancellationFee/);
+  });
+
+  it('400s when economyFee is negative', async () => {
+    const res = await createBooking({ amount: 100, economyFee: -5 });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/economyFee/);
+  });
+
+  it('400s when economyFee is provided without amount', async () => {
+    const res = await createBooking({ economyFee: 15 });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/economyFee/);
   });
 
   it('400s when refundable is not a boolean', async () => {
