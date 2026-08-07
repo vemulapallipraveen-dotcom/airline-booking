@@ -52,7 +52,7 @@ app.get('/health', (req, res) => res.json({ status: 'ok', service: 'airline-book
 // POST /bookings — create a booking record and return its PNR.
 app.post('/bookings', (req, res) => {
   const body = req.body || {};
-  const { flightId, passengers, paymentId, amount, currency, refundable, cancellationFee } = body;
+  const { flightId, passengers, paymentId, amount, currency, refundable, cancellationFee, economyFee } = body;
 
   if (!isNonEmptyString(flightId)) {
     return res.status(400).json({ error: 'flightId is required' });
@@ -90,10 +90,17 @@ app.post('/bookings', (req, res) => {
   if (cancellationFee !== undefined && !isNonNegativeNumber(cancellationFee)) {
     return res.status(400).json({ error: 'cancellationFee must be a non-negative number' });
   }
+  if (economyFee !== undefined && !isNonNegativeNumber(economyFee)) {
+    return res.status(400).json({ error: 'economyFee must be a non-negative number' });
+  }
+  if (economyFee !== undefined && amount === undefined) {
+    return res.status(400).json({ error: 'economyFee requires amount to be present' });
+  }
 
   const pnr = generatePnr();
   const passengerCount = passengers.length;
   const bookingAmount = amount !== undefined ? amount : null;
+  const bookingEconomyFee = economyFee !== undefined ? economyFee : 0;
   const booking = {
     pnr,
     flightId,
@@ -107,10 +114,11 @@ app.post('/bookings', (req, res) => {
     // Fare-policy snapshot: this service owns its own copy, taken at creation time,
     // and never calls back to Shopping to re-derive it.
     amount: bookingAmount,
-    totalAmount: bookingAmount !== null ? bookingAmount * passengerCount : null,
+    totalAmount: bookingAmount !== null ? (bookingAmount + bookingEconomyFee) * passengerCount : null,
     currency: currency !== undefined ? currency : null,
     refundable: refundable !== undefined ? refundable : false,
     cancellationFee: cancellationFee !== undefined ? cancellationFee : 0,
+    economyFee: bookingEconomyFee,
     status: 'confirmed',
     createdAt: new Date().toISOString(),
     cancelledAt: null,
