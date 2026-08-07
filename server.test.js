@@ -212,6 +212,20 @@ describe('POST /bookings', () => {
     expect(res.body.error).toMatch(/economyFee/);
   });
 
+  it('400s when economyFee is not a number', async () => {
+    const res = await createBooking({ amount: 100, economyFee: '15' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/economyFee/);
+  });
+
+  it('folds economyFee in when amount is explicitly 0', async () => {
+    const create = await createBooking({ amount: 0, economyFee: 15 });
+    const get = await request(app).get(`/bookings/${create.body.pnr}`);
+    expect(get.body.amount).toBe(0);
+    expect(get.body.economyFee).toBe(15);
+    expect(get.body.totalAmount).toBe(15);
+  });
+
   it('400s when refundable is not a boolean', async () => {
     const res = await createBooking({ refundable: 'yes' });
     expect(res.status).toBe(400);
@@ -311,5 +325,13 @@ describe('POST /bookings/{pnr}/cancel', () => {
     const create = await createBooking();
     const res = await request(app).post(`/bookings/${create.body.pnr.toLowerCase()}/cancel`);
     expect(res.status).toBe(200);
+  });
+
+  it('leaves the stored economyFee and totalAmount unchanged on cancellation', async () => {
+    const create = await createBooking({ amount: 100, economyFee: 20 });
+    await request(app).post(`/bookings/${create.body.pnr}/cancel`);
+    const get = await request(app).get(`/bookings/${create.body.pnr}`);
+    expect(get.body.economyFee).toBe(20);
+    expect(get.body.totalAmount).toBe(120);
   });
 });
